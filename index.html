@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-lang-key="pageTitle">钱包靓号生成系统</title>
+  <script src="./tailwind.js"></script>
+  <style>
+    .private-key {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .private-key:not(.revealed) {
+      filter: blur(4px);
+      transition: filter 0.3s;
+    }
+
+    .private-key.revealed {
+      filter: none;
+    }
+  </style>
+</head>
+
+<body class="bg-gradient-to-br from-purple-900 via-blue-900 to-indigo-900 min-h-screen p-8">
+  <div class="max-w-7xl mx-auto">
+    <div class="flex justify-end mb-4">
+      <button id="langToggleBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition">
+        🌍English
+      </button>
+    </div>
+
+    <h1 class="text-4xl font-bold text-white mb-8 text-center" data-lang-key="mainTitle">
+      钱包靓号生成系统
+    </h1>
+
+    <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-6 shadow-2xl">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div>
+          <label class="block text-white mb-2 font-medium">Pattern(s)</label>
+          <input type="text" id="patterns" placeholder="abc,123,xyz"
+            class="w-full px-4 py-2 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30">
+          <p class="text-white/60 text-xs mt-1" data-lang-key="patternsHint">逗号分隔多个模式</p>
+        </div>
+
+        <div>
+          <label class="block text-white mb-2 font-medium" data-lang-key="walletType">钱包类型</label>
+          <div class="flex gap-4">
+            <label class="flex items-center text-white cursor-pointer">
+              <input type="radio" name="wallet" value="BTC" class="mr-2"> BTC
+            </label>
+            <label class="flex items-center text-white cursor-pointer">
+              <input type="radio" name="wallet" value="TRON" checked class="mr-2"> TRON
+            </label>
+            <label class="flex items-center text-white cursor-pointer">
+              <input type="radio" name="wallet" value="ETH" class="mr-2"> ETH
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-white mb-2 font-medium">Match Type</label>
+          <div class="flex gap-4">
+            <label class="flex items-center text-white cursor-pointer">
+              <input type="radio" name="matchType" value="Prefix" checked class="mr-2"> Prefix
+            </label>
+            <label class="flex items-center text-white cursor-pointer">
+              <input type="radio" name="matchType" value="Suffix" class="mr-2"> Suffix
+            </label>
+            <label class="flex items-center text-white cursor-pointer">
+              <input type="radio" name="matchType" value="Contains" class="mr-2"> Contains
+            </label>
+          </div>
+          <p class="text-yellow-300 text-xs mt-1" id="tronHint" style="display:none;" data-lang-key="tronHint">TRON前缀匹配从T之后开始</p>
+        </div>
+
+        <div>
+          <label class="block text-white mb-2 font-medium" data-lang-key="advancedOptions">Advanced Options</label>
+          <div class="space-y-1">
+            <label class="flex items-center text-white text-sm cursor-pointer">
+              <input type="checkbox" id="caseSensitive" class="mr-2"> <span data-lang-key="caseSensitive">Case Sensitive</span>
+            </label>
+            <label class="flex items-center text-white text-sm cursor-pointer">
+              <input type="checkbox" id="sameDigits" class="mr-2"> <span data-lang-key="sameDigits">Same Digits (4+)</span>
+            </label>
+            <label class="flex items-center text-white text-sm cursor-pointer">
+              <input type="checkbox" id="sequentialDigits" class="mr-2"> <span data-lang-key="sequentialDigits">Sequential Digits (4+)</span>
+            </label>
+            <label class="flex items-center text-white text-sm cursor-pointer">
+              <input type="checkbox" id="sameLetters" class="mr-2"> <span data-lang-key="sameLetters">Same Letters (4+)</span>
+            </label>
+            <label class="flex items-center text-white text-sm cursor-pointer">
+              <input type="checkbox" id="sequentialLetters" class="mr-2"> <span data-lang-key="sequentialLetters">Sequential Letters (4+)</span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-white mb-2 font-medium">Max Results</label>
+          <input type="number" id="maxResults" value="10" min="1"
+            class="w-full px-4 py-2 rounded-lg bg-white/20 text-white border border-white/30">
+        </div>
+
+        <div>
+          <label class="block text-white mb-2 font-medium" data-lang-key="outputFormat">Output Format</label>
+          <select id="outputFormat" class="w-full px-4 py-2 rounded-lg bg-white/20 text-white border border-white/30">
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-white mb-2 font-medium" data-lang-key="threads">线程数</label>
+          <input type="number" id="threads" value="4" min="1" max="16"
+            class="w-full px-4 py-2 rounded-lg bg-white/20 text-white border border-white/30">
+        </div>
+
+        <div class="flex gap-4 items-end">
+          <button id="startBtn"
+            class="flex-1 bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg font-medium transition">
+            ▶️ <span data-lang-key="startBtn">启动</span>
+          </button>
+          <button id="stopBtn" disabled
+            class="flex-1 bg-red-500 hover:bg-red-600 disabled:bg-gray-500 text-white px-6 py-2 rounded-lg font-medium transition">
+            ⏹ <span data-lang-key="stopBtn">停止</span>
+          </button>
+          <button id="downloadBtn" disabled
+            class="flex-1 bg-blue-500 hover:bg-blue-600 disabled:bg-gray-500 text-white px-6 py-2 rounded-lg font-medium transition">
+            ⬇️ <span data-lang-key="downloadBtn">下载</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-6 shadow-2xl">
+      <div class="grid grid-cols-3 gap-4 text-center">
+        <div>
+          <div class="text-white/60 text-sm mb-1" data-lang-key="generatedCount">Generated</div>
+          <div id="generated" class="text-3xl font-bold text-white">0</div>
+        </div>
+        <div>
+          <div class="text-white/60 text-sm mb-1" data-lang-key="foundCount">Found</div>
+          <div id="found" class="text-3xl font-bold text-green-400">0</div>
+        </div>
+        <div>
+          <div class="text-white/60 text-sm mb-1" data-lang-key="perSecondCount">Per Second</div>
+          <div id="perSecond" class="text-3xl font-bold text-blue-400">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 shadow-2xl">
+      <h2 class="text-xl font-bold text-white mb-4" data-lang-key="resultsTitle">匹配结果</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-white">
+          <thead>
+            <tr class="border-b border-white/20">
+              <th class="text-left p-3">#</th>
+              <th class="text-left p-3" data-lang-key="tableHeaderAddress">地址</th>
+              <th class="text-left p-3" data-lang-key="tableHeaderPrivateKey">私钥</th>
+              <th class="text-left p-3" data-lang-key="tableHeaderRule">匹配规则</th>
+            </tr>
+          </thead>
+          <tbody id="resultsTable">
+            <tr>
+              <td colspan="4" class="text-center text-white/50 py-8" data-lang-key="noResults">暂无匹配结果</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:8080/api/v1';
+    let currentJobId = null;
+    let statusInterval = null;
+    let currentLang = 'en'; // 默认en
+
+    // --- 国际化文本数据 ---
+    const translations = {
+      'zh-CN': {
+        pageTitle: '钱包靓号生成系统',
+        mainTitle: '钱包靓号生成系统',
+        patternsHint: '逗号分隔多个模式',
+        walletType: '钱包类型',
+        tronHint: 'TRON前缀匹配从T之后开始',
+        advancedOptions: '高级选项',
+        caseSensitive: '区分大小写',
+        sameDigits: '重复数字 (4+)',
+        sequentialDigits: '连续数字 (4+)',
+        sameLetters: '重复字母 (4+)',
+        sequentialLetters: '连续字母 (4+)',
+        outputFormat: '输出格式',
+        threads: '线程数',
+        startBtn: '启动',
+        stopBtn: '停止',
+        downloadBtn: '下载',
+        generatedCount: '已生成',
+        foundCount: '已匹配',
+        perSecondCount: '每秒速度',
+        resultsTitle: '匹配结果',
+        tableHeaderAddress: '地址',
+        tableHeaderPrivateKey: '私钥',
+        tableHeaderRule: '匹配规则',
+        noResults: '暂无匹配结果',
+        langToggleBtn: '🌍English',
+        alertStartFailed: '启动失败: ',
+        alertStopFailed: '停止失败: ',
+        tablePrivateKeyReveal: '点击查看私钥'
+      },
+      'en': {
+        pageTitle: 'Vanity Wallet Address Generator',
+        mainTitle: 'Vanity Wallet Address Generator',
+        patternsHint: 'Separate multiple patterns with commas',
+        walletType: 'Wallet Type',
+        tronHint: 'TRON prefix matching starts after T',
+        advancedOptions: 'Advanced Options',
+        caseSensitive: 'Case Sensitive',
+        sameDigits: 'Same Digits (4+)',
+        sequentialDigits: 'Sequential Digits (4+)',
+        sameLetters: 'Same Letters (4+)',
+        sequentialLetters: 'Sequential Letters (4+)',
+        outputFormat: 'Output Format',
+        threads: 'Threads',
+        startBtn: 'Start',
+        stopBtn: 'Stop',
+        downloadBtn: 'Download',
+        generatedCount: 'Generated',
+        foundCount: 'Found',
+        perSecondCount: 'Per Second',
+        resultsTitle: 'Matching Results',
+        tableHeaderAddress: 'Address',
+        tableHeaderPrivateKey: 'Private Key',
+        tableHeaderRule: 'Match Rule',
+        noResults: 'No matching results yet',
+        langToggleBtn: '🌍中文',
+        alertStartFailed: 'Start failed: ',
+        alertStopFailed: 'Stop failed: ',
+        tablePrivateKeyReveal: 'Click to reveal private key'
+      }
+    };
+
+    // --- 语言切换功能 ---
+
+    function setLanguage(lang) {
+      currentLang = lang;
+      document.documentElement.lang = lang; // 设置HTML lang属性
+
+      // 遍历所有带有 data-lang-key 属性的元素
+      document.querySelectorAll('[data-lang-key]').forEach(element => {
+        const key = element.getAttribute('data-lang-key');
+        if (translations[lang] && translations[lang][key]) {
+          element.textContent = translations[lang][key];
+        }
+      });
+
+      // 特殊处理语言切换按钮
+      const toggleBtn = document.getElementById('langToggleBtn');
+      if (toggleBtn) {
+        toggleBtn.textContent = translations[lang]['langToggleBtn'];
+      }
+
+      // 重新渲染结果表格（以便更新“暂无匹配结果”或“No matching results yet”）
+      if (!currentJobId || document.getElementById('found').textContent === '0') {
+         updateResultsTable([]); // 重新渲染空表格
+      }
+      
+      // 更新标题
+      document.title = translations[lang]['pageTitle'];
+    }
+
+    // 语言切换按钮事件
+    document.getElementById('langToggleBtn').addEventListener('click', () => {
+      const newLang = currentLang === 'zh-CN' ? 'en' : 'zh-CN';
+      setLanguage(newLang);
+      updateTronHint(); // 语言切换后更新提示
+    });
+
+    // --- 原有逻辑修改：更新TRON提示 (加入多语言支持) ---
+
+    document.querySelectorAll('input[name="wallet"]').forEach(radio => {
+      radio.addEventListener('change', updateTronHint);
+    });
+    document.querySelectorAll('input[name="matchType"]').forEach(radio => {
+      radio.addEventListener('change', updateTronHint);
+    });
+
+    function updateTronHint() {
+      const wallet = document.querySelector('input[name="wallet"]:checked').value;
+      const matchType = document.querySelector('input[name="matchType"]:checked').value;
+      const tronHintElement = document.getElementById('tronHint');
+
+      // 更新文本内容
+      const key = tronHintElement.getAttribute('data-lang-key');
+      tronHintElement.textContent = translations[currentLang][key];
+
+      // 更新显示状态
+      tronHintElement.style.display =
+        (wallet === 'TRON' && matchType === 'Prefix') ? 'block' : 'none';
+    }
+
+    // --- 原有逻辑：启动任务 (修改提示语言) ---
+
+    document.getElementById('startBtn').addEventListener('click', async () => {
+      const config = {
+        patterns: document.getElementById('patterns').value,
+        wallet_type: document.querySelector('input[name="wallet"]:checked').value,
+        match_type: document.querySelector('input[name="matchType"]:checked').value,
+        advanced: {
+          case_sensitive: document.getElementById('caseSensitive').checked,
+          same_digits: document.getElementById('sameDigits').checked,
+          sequential_digits: document.getElementById('sequentialDigits').checked,
+          same_letters: document.getElementById('sameLetters').checked,
+          sequential_letters: document.getElementById('sequentialLetters').checked
+        },
+        max_results: parseInt(document.getElementById('maxResults').value),
+        output_format: document.getElementById('outputFormat').value,
+        threads: parseInt(document.getElementById('threads').value)
+      };
+
+      try {
+        const res = await fetch(`${API_BASE}/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(config)
+        });
+        const data = await res.json();
+
+        if (data.job_id) {
+          currentJobId = data.job_id;
+          document.getElementById('startBtn').disabled = true;
+          document.getElementById('stopBtn').disabled = false;
+          document.getElementById('resultsTable').innerHTML = ''; // 清空结果
+          startStatusPolling();
+        } else {
+             alert(translations[currentLang]['alertStartFailed'] + (data.message || 'Unknown error'));
+        }
+      } catch (err) {
+        alert(translations[currentLang]['alertStartFailed'] + err.message);
+      }
+    });
+
+    // --- 原有逻辑：停止任务 (修改提示语言) ---
+
+    document.getElementById('stopBtn').addEventListener('click', async () => {
+      if (!currentJobId) return;
+
+      try {
+        await fetch(`${API_BASE}/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_id: currentJobId })
+        });
+        stopStatusPolling();
+        document.getElementById('startBtn').disabled = false;
+        document.getElementById('stopBtn').disabled = true;
+      } catch (err) {
+        alert(translations[currentLang]['alertStopFailed'] + err.message);
+      }
+    });
+
+    // --- 原有逻辑：下载结果 ---
+
+    document.getElementById('downloadBtn').addEventListener('click', () => {
+      if (!currentJobId) return;
+      const format = document.getElementById('outputFormat').value;
+      window.open(`${API_BASE}/download?job_id=${currentJobId}&format=${format}`, '_blank');
+    });
+
+    // --- 原有逻辑：轮询状态 ---
+
+    function startStatusPolling() {
+      statusInterval = setInterval(async () => {
+        if (!currentJobId) return;
+
+        try {
+          const res = await fetch(`${API_BASE}/status?job_id=${currentJobId}`);
+          const data = await res.json();
+
+          document.getElementById('generated').textContent = data.generated.toLocaleString();
+          document.getElementById('found').textContent = data.found;
+          document.getElementById('perSecond').textContent = data.per_second.toLocaleString();
+
+          if (data.results && data.results.length > 0) {
+            updateResultsTable(data.results);
+            document.getElementById('downloadBtn').disabled = false;
+          }
+
+          if (!data.running) {
+            stopStatusPolling();
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+          }
+        } catch (err) {
+          console.error('状态更新失败:', err);
+        }
+      }, 500);
+    }
+
+    function stopStatusPolling() {
+      if (statusInterval) {
+        clearInterval(statusInterval);
+        statusInterval = null;
+      }
+    }
+
+    // --- 原有逻辑修改：更新结果表格 (加入了私钥点击隐藏/显示功能和多语言支持) ---
+
+    function updateResultsTable(results) {
+      const tbody = document.getElementById('resultsTable');
+      
+      if (results.length === 0) {
+           tbody.innerHTML = `<tr><td colspan="4" class="text-center text-white/50 py-8">${translations[currentLang]['noResults']}</td></tr>`;
+           return;
+      }
+
+      tbody.innerHTML = results.map((r, i) => {
+        const privateKey = r.private_key || '';
+        const displayKey = privateKey.length > 10 ? privateKey.substring(0, 8) + '...' : privateKey; // 缩短显示
+        
+        return `
+          <tr class="border-b border-white/10 hover:bg-white/5">
+              <td class="p-3">${i + 1}</td>
+              <td class="p-3 font-mono text-sm">${r.address}</td>
+              <td class="p-3 font-mono text-xs text-white/70 private-key" 
+                  title="${translations[currentLang]['tablePrivateKeyReveal']}"
+                  data-full-key="${privateKey}">
+                  ${displayKey}
+              </td>
+              <td class="p-3 text-sm text-green-300">${r.matched_rule}</td>
+          </tr>
+        `;
+      }).join('');
+      
+      // 绑定私钥点击事件
+      tbody.querySelectorAll('.private-key').forEach(cell => {
+        cell.addEventListener('click', function() {
+          const fullKey = this.getAttribute('data-full-key');
+          if (this.classList.contains('revealed')) {
+            // 隐藏
+            this.textContent = fullKey.substring(0, 8) + '...';
+            this.classList.remove('revealed');
+          } else {
+            // 显示
+            this.textContent = fullKey;
+            this.classList.add('revealed');
+          }
+        });
+      });
+    }
+
+    // --- 初始化 ---
+    setLanguage('zh-CN'); // 页面加载时默认设置为中文
+    updateTronHint();
+  </script>
+</body>
+
+</html>
