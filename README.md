@@ -258,14 +258,19 @@ r.Run(":8080")  // change port if needed
 
 ## Benchmarks
 
+Macbook Air M2
 | Wallet | Threads | Speed (/sec) |
 |--------|----------|--------------|
-| BTC | 8 | ~8,500 |
-| ETH | 8 | ~10,000 |
-| TRON | 8 | ~10,500 |
-| BTC | 10 | ~9,500 |
-| ETH | 10 | ~12,000 |
-| TRON | 10 | ~12,500 |
+| BTC | 8 | ~80,500 |
+| ETH | 8 | ~100,000 |
+| TRON | 8 | ~100,500 |
+
+Mac Mini M4
+| Wallet | Threads | Speed (/sec) |
+|--------|----------|--------------|
+| BTC | 10 | ~190,000 |
+| ETH | 10 | ~200,000 |
+| TRON | 10 | ~190,000 |
 
 ---
 

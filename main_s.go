@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"runtime"
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcutil"
@@ -129,7 +129,7 @@ func runAutoMode() {
 		StartTime: time.Now(),
 	}
 
-	filename := fmt.Sprintf("csv-%s.csv", time.Now().Format("2006-01-02"))
+	filename := fmt.Sprintf("%s-%s.csv", config.WalletType, time.Now().Format("2006-01-02"))
 	file, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		fmt.Println("❌ Error creating CSV file:", err)
