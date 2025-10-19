@@ -1,105 +1,124 @@
+
 # vanity-wallet-gen
-该系统用于生成加密货币钱包的“靓号”地址（Vanity Address）， 通过自定义匹配规则（前缀/后缀/包含等）批量生成符合条件的钱包地址。 支持多种加密货币类型（BTC、ETH、TRON）Vanity Address gen  Cryptocurrency Vanity Address  Crypto Wallet gen  Bitcoin Vanity Address  Ethereum Vanity Address  TRON Vanity Address
 
-# 加密货币钱包靓号生成系统
+> Cryptocurrency Vanity Address Generator — generate “nice” wallet addresses (vanity addresses) for BTC, ETH, TRON using custom matching rules (prefix / suffix / contains / advanced patterns).
 
-完整的前后端分离架构，支持 BTC、ETH、TRON 钱包靓号生成。
+---
 
-## 💻 运行提示 (Important Note)
+## Project Summary
+`vanity-wallet-gen` is a full-stack (front-end + Go back-end) system to bulk-generate cryptocurrency vanity wallet addresses. You can specify patterns (comma-separated) and advanced rules (case sensitivity, repeated/sequential digits/letters). Supports BTC, ETH and TRON.
 
-**<font color="red">安装好依赖, 请在离线环境下运行生成程序!!</font>**
+> ⚠️ **Important:** After installing dependencies, **run the generator in an *offline* environment** for security.
 
-##  项目结构
+---
 
-```
-vanity-wallet-gen/
-├── main.go           # Go后端主程序 配合前端使用
-├── main_s.go         # Go无界面主程序
-├── go.mod            # Go依赖管理
-├── index.html        # 前端页面
-└── README.md         # 本文档
-```
+## Table of Contents
+- [Quick Start](#quick-start)
+- [Project Structure](#project-structure)
+- [Configuration (config.json example)](#configuration-configjson-example)
+- [API](#api)
+- [Matching Rules & Advanced Options](#matching-rules--advanced-options)
+- [Performance & Tuning](#performance--tuning)
+- [Security](#security)
+- [FAQ / Troubleshooting](#faq--troubleshooting)
+- [Benchmarks](#benchmarks)
+- [Tech Stack](#tech-stack)
+- [License & Contributing](#license--contributing)
+- [Donations](#donations)
 
-##  快速开始
+---
 
-### 1. 安装 Go 环境
+## Quick Start
 
-确保已安装 Go 1.21 或更高版本：
+### Prerequisites
+- Go 1.21+
 
+Check Go:
 ```bash
 go version
+# expect: go version go1.21.x ...
 ```
 
-### 2. 初始化项目
-
+### Initialize project
 ```bash
-# 创建项目目录
 mkdir vanity-wallet-gen
 cd vanity-wallet-gen
-
-# 将 main.go、go.mod、index.html 放入目录
-
-# 下载依赖
+# copy main.go main_s.go go.mod index.html README.md into this folder
 go mod download
 go mod tidy
 ```
 
-### 3. 运行服务
-
+### Run (dev)
 ```bash
 go run main.go
-```
-或直接运行读取配置文件的版本：
-在同路径下创建config.json文件，内容如下：
-```json
-{
-    "patterns": "Tory,LOVE,8888",
-    "wallet_type": "TRON",
-    "match_type": "Suffix",
-    "advanced": {
-        "case_sensitive": true,
-        "same_digits": true,
-        "sequential_digits": false,
-        "same_letters": true,
-        "sequential_letters": false
-    },
-    "max_results": 10,
-    "output_format": "csv",
-    "threads": 4
-}
-```
-启动
-```bash
+# or run the headless CLI version
 go run main_s.go
 ```
 
-服务启动后访问：**http://localhost:8080**
+Open: http://localhost:8080
 
-### 4. 编译二进制文件（可选）
-
+### Build binary
 ```bash
 # Linux/Mac
 go build -o vanity-wallet-gen main.go
 
 # Windows
 go build -o vanity-wallet-gen.exe main.go
+```
 
-# 运行编译后的程序
+Run:
+```bash
 ./vanity-wallet-gen
 ```
 
-## 🔧 API 接口文档
+---
 
-### Base URL
+## Project Structure
 ```
-http://localhost:8080/api/v1
+vanity-wallet-gen/
+├── main.go           # Go backend (with web UI)
+├── main_s.go         # Go headless CLI version (reads config.json)
+├── go.mod
+├── index.html        # Frontend UI
+└── README.md         # This document
 ```
 
-### 1️⃣ 启动生成任务
+---
 
-**POST** `/generate`
+## Configuration (config.json example)
+Create `config.json` next to `main_s.go` for headless runs:
 
-**请求体：**
+```json
+{
+  "patterns": "Tory,LOVE,8888",
+  "wallet_type": "TRON",
+  "match_type": "Suffix",
+  "advanced": {
+      "case_sensitive": true,
+      "same_digits": true,
+      "sequential_digits": false,
+      "same_letters": true,
+      "sequential_letters": false
+  },
+  "max_results": 10,
+  "output_format": "csv",
+  "threads": 4
+}
+```
+
+Start headless:
+```bash
+go run main_s.go
+```
+
+---
+
+## API (Base URL: http://localhost:8080/api/v1)
+
+### POST /generate
+Start a generate job.
+
+Request body:
 ```json
 {
   "patterns": "abc,123",
@@ -118,7 +137,7 @@ http://localhost:8080/api/v1
 }
 ```
 
-**响应：**
+Response:
 ```json
 {
   "status": "started",
@@ -127,29 +146,23 @@ http://localhost:8080/api/v1
 }
 ```
 
-### 2️⃣ 停止任务
+### POST /stop
+Stop a running job.
 
-**POST** `/stop`
-
-**请求体：**
+Request:
 ```json
-{
-  "job_id": "a3f1c0c8"
-}
+{ "job_id": "a3f1c0c8" }
 ```
 
-**响应：**
+Response:
 ```json
-{
-  "status": "stopped"
-}
+{ "status": "stopped" }
 ```
 
-### 3️⃣ 获取任务状态
+### GET /status?job_id=<id>
+Get progress and results.
 
-**GET** `/status?job_id=a3f1c0c8`
-
-**响应：**
+Response:
 ```json
 {
   "generated": 15000,
@@ -166,165 +179,123 @@ http://localhost:8080/api/v1
 }
 ```
 
-### 4️⃣ 下载结果
+### GET /download?job_id=<id>&format=json|csv
+Download results as JSON or CSV.
 
-**GET** `/download?job_id=a3f1c0c8&format=json`
+---
 
-返回文件下载（JSON 或 CSV 格式）
+## Matching Rules & Advanced Options
 
-## 📝 匹配规则说明
+**Pattern Match Types**
+- Prefix — match at the start of the address (for TRON, matching typically begins after the leading `T`)
+- Suffix — match at the end
+- Contains — match anywhere in the address
 
-### Pattern 匹配
-- **Prefix**: 地址前缀匹配（TRON 从 T 之后开始）
-- **Suffix**: 地址后缀匹配
-- **Contains**: 地址包含指定字符串
+**Advanced Options**
+- case_sensitive: boolean
+- same_digits (4+): match addresses with ≥4 identical consecutive digits (e.g., 1111, 8888)
+- sequential_digits (4+): match ≥4 increasing/decreasing sequential digits (e.g., 1234, 8765)
+- same_letters (4+): match ≥4 identical consecutive letters (e.g., aaaa)
+- sequential_letters (4+): match ≥4 sequential letters (e.g., abcd, WXYZ)
 
-### Advanced Options
-- **Case Sensitive**: 大小写敏感
-- **Same Digits (4+)**: 4个或以上连续相同数字（如：1111、8888）
-- **Sequential Digits (4+)**: 4个或以上连续顺序数字（如：1234、5678）
-- **Same Letters (4+)**: 4个或以上连续相同字母（如：aaaa、ZZZZ）
-- **Sequential Letters (4+)**: 4个或以上连续顺序字母（如：abcd、WXYZ）
+**Logic**
+- Without any patterns: at least one Advanced Option must be enabled.
+- With patterns: (Pattern && MatchType) || AdvancedOptions
 
-### 组合逻辑
+---
 
-**无 Pattern 时：**
-```
-AdvancedOptions (SameDigits || SequentialDigits || SameLetters || SequentialLetters)
-```
-必须启用至少一个 Advanced Option，否则无法匹配。
+## Performance & Tuning
 
-**有 Pattern 时：**
-```
-(Pattern && MatchType) || AdvancedOptions
-```
-- Pattern 必须同时满足指定的 MatchType（Prefix/Suffix/Contains）
-- 或者满足任一 Advanced Option
+**Threads recommendation**
+- Single-core: 2–4 threads
+- Multi-core: 4–8 threads
+- High-performance servers: 8–16 threads
 
-**示例：**
-- Pattern=`888`, MatchType=`Suffix`, Advanced=`Same Digits`
-  - ✅ `TXXXabc888` - 满足 Pattern && Suffix
-  - ✅ `TXX1111abc` - 满足 Same Digits (4+)
-  - ❌ `TXX888abc` - Pattern 不在 Suffix 位置
-  - ❌ `TXXXabc12` - 既不满足 Pattern，也不满足 Advanced
+**Difficulty**
+- 1–2 chars: seconds
+- 3–4 chars: minutes
+- 5+ chars: hours to days
 
-## ⚙️ 配置说明
+**Resource usage**
+- CPU: high
+- Memory: low (<100MB typical)
+- Network: low (API only)
 
-### 参数说明
+---
 
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| patterns | string | "" | 逗号分隔的匹配模式 |
-| wallet_type | string | TRON | BTC/ETH/TRON |
-| match_type | string | Prefix | Prefix/Suffix/Contains |
-| max_results | int | 10 | 最大结果数量 |
-| threads | int | 4 | 并发线程数（建议 1-16） |
-| output_format | string | json | json/csv |
+## Security
 
-### 性能优化建议
+- Always run generation offline for any addresses that will hold real funds.
+- Keep private keys secure and encrypted.
+- Do not upload generated private keys to third-party servers.
+- Use testnets for experiments.
 
-1. **线程数设置**：
-   - 单核 CPU：2-4 线程
-   - 多核 CPU：4-8 线程
-   - 高性能服务器：8-16 线程
+---
 
-2. **模式难度**：
-   - 简单模式（1-2字符）：秒级
-   - 中等模式（3-4字符）：分钟级
-   - 困难模式（5+字符）：小时到天级
+## FAQ / Troubleshooting
 
-3. **资源消耗**：
-   - CPU：高强度计算
-   - 内存：低消耗（<100MB）
-   - 网络：仅API通信
-
-## 🔒 安全提示
-
-⚠️ **重要：生成的私钥请妥善保管！**
-
-- 私钥泄露将导致资产丢失
-- 建议在离线环境生成重要钱包
-- 导出文件请加密存储
-- 测试用途请使用测试网络
-
-## 🛠️ 常见问题
-
-### 1. 依赖安装失败
-
+**Dependencies fail to download**
 ```bash
-# 使用中国代理
 go env -w GOPROXY=https://goproxy.cn,direct
 go mod download
 ```
 
-### 2. 跨域问题
+**CORS issues**
+- Access the UI via http://localhost:8080
+- Backend includes CORS headers
 
-后端已配置 CORS，如遇问题检查：
-- 前端访问地址是否为 http://localhost:8080
-- 浏览器是否启用了跨域限制
+**Slow generation**
+- Increase threads
+- Reduce pattern length
 
-### 3. 生成速度慢
-
-- 增加线程数
-- 降低匹配难度（减少字符数）
-- 使用性能更好的 CPU
-
-### 4. 端口被占用
-
-修改 `main.go` 最后一行：
+**Port conflict**
+Modify in main.go:
 ```go
-r.Run(":8080")  // 改为其他端口，如 :9090
+r.Run(":8080")  // change port if needed
 ```
 
-## 📊 性能基准
+---
 
-测试环境：Macbook Air M2
+## Benchmarks
 
-| 钱包类型 | 线程数 | 每秒生成量 |
-|----------|--------|------------|
+| Wallet | Threads | Speed (/sec) |
+|--------|----------|--------------|
 | BTC | 8 | ~8,500 |
 | ETH | 8 | ~10,000 |
 | TRON | 8 | ~10,500 |
-
-测试环境：Mac Mini M4
-
-| 钱包类型 | 线程数 | 每秒生成量 |
-|----------|--------|------------|
 | BTC | 10 | ~9,500 |
 | ETH | 10 | ~12,000 |
 | TRON | 10 | ~12,500 |
 
-## 🔗 技术栈
+---
 
-**后端：**
+## Tech Stack
+**Backend:**
 - Go 1.21+
 - Gin Web Framework
 - btcsuite/btcd (BTC)
 - go-ethereum (ETH)
 - base58 (TRON)
 
-**前端：**
+**Frontend:**
 - HTML5 + Tailwind CSS
-- 原生 JavaScript
+- Vanilla JavaScript
 - Fetch API
-
-## 📄 License
-
-GNU General Public License v3.0
-
-## 🤝 贡献
-
-欢迎提交 Issue 和 Pull Request！
-
-## ☕ 捐赠支持 (Donations)
-
-您的支持是我持续开发和维护这个项目的最大动力！如果您觉得这个项目对您有所帮助，欢迎捐赠来支持我的工作。
-
-接受 **TRON (TRX)** 捐赠。
-
-**🚀 TRON (TRX) 捐赠地址 (Nice Address Preferred):**
-TK77hxeLPTCDd1fVGbVSJdbuQPD4DrTory
 
 ---
 
-**免责声明**：本工具仅供学习和研究使用，使用者需自行承担使用风险。
+## License & Contributing
+Licensed under **GNU GPL v3.0**.  
+Contributions welcome — open Issues or PRs.
+
+---
+
+## Donations
+If you find this tool useful, donations are appreciated (TRON TRX):
+
+**TRON (TRX) address:** `TK77hxeLPTCDd1fVGbVSJdbuQPD4DrTory`
+
+---
+
+## Disclaimer
+This tool is for **research and educational** use only. The author is not responsible for misuse or financial loss.
