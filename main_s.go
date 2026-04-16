@@ -25,6 +25,10 @@ import (
 	"github.com/mr-tron/base58"
 )
 
+// ------------------------------------------------------------------ //
+//  数据结构
+// ------------------------------------------------------------------ //
+
 type GenerateConfig struct {
 	Patterns     string          `json:"patterns"`
 	WalletType   string          `json:"wallet_type"`
@@ -69,6 +73,10 @@ var (
 	jobsMu sync.RWMutex
 )
 
+// ------------------------------------------------------------------ //
+//  入口 & 路由
+// ------------------------------------------------------------------ //
+
 func main() {
 	if _, err := os.Stat("config.json"); err == nil {
 		fmt.Println("📝 Found config.json, starting auto generation...")
@@ -100,6 +108,10 @@ func main() {
 	r.Run(":8080")
 }
 
+// ------------------------------------------------------------------ //
+//  Auto 模式
+// ------------------------------------------------------------------ //
+
 func runAutoMode() {
 	data, err := os.ReadFile("config.json")
 	if err != nil {
@@ -120,37 +132,27 @@ func runAutoMode() {
 		config.Threads = 4
 	}
 
-	jobID := "auto"
 	job := &JobStatus{
-		JobID:     jobID,
+		JobID:     "auto",
 		Running:   true,
 		Config:    config,
-		Results:   make([]WalletResult, 0),
+		Results:   make([]WalletResult, 0, config.MaxResults),
 		StartTime: time.Now(),
 	}
 
 	filename := fmt.Sprintf("%s-%s.csv", config.WalletType, time.Now().Format("2006-01-02"))
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-	if err != nil {
+	if err := openCSV(job, filename); err != nil {
 		fmt.Println("❌ Error creating CSV file:", err)
 		return
 	}
-	defer file.Close()
-
-	job.CSVFile = file
-	job.CSVWriter = csv.NewWriter(file)
 	defer job.CSVWriter.Flush()
-
-	stat, _ := file.Stat()
-	if stat.Size() == 0 {
-		job.CSVWriter.Write([]string{"Address", "Private Key", "Matched Rule"})
-		job.CSVWriter.Flush()
-	}
+	defer job.CSVFile.Close()
 
 	fmt.Printf("🎯 Auto mode started. Output: %s\n", filename)
 	fmt.Printf("⚙️  Config: Type=%s, Match=%s, Threads=%d, MaxResults=%d\n",
 		config.WalletType, config.MatchType, config.Threads, config.MaxResults)
 	fmt.Println(runtime.GOMAXPROCS(0))
+
 	runGeneration(job)
 
 	fmt.Printf("\n✅ Generation completed!\n")
@@ -158,13 +160,33 @@ func runAutoMode() {
 	fmt.Printf("💾 Results saved to: %s\n", filename)
 }
 
+// openCSV 创建或追加 CSV 文件并写入表头（若文件为空）
+func openCSV(job *JobStatus, filename string) error {
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return err
+	}
+	job.CSVFile = file
+	job.CSVWriter = csv.NewWriter(file)
+
+	stat, _ := file.Stat()
+	if stat.Size() == 0 {
+		_ = job.CSVWriter.Write([]string{"Address", "Private Key", "Matched Rule"})
+		job.CSVWriter.Flush()
+	}
+	return nil
+}
+
+// ------------------------------------------------------------------ //
+//  HTTP Handlers
+// ------------------------------------------------------------------ //
+
 func handleGenerate(c *gin.Context) {
 	var config GenerateConfig
 	if err := c.ShouldBindJSON(&config); err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-
 	if config.MaxResults <= 0 {
 		config.MaxResults = 10
 	}
@@ -173,29 +195,18 @@ func handleGenerate(c *gin.Context) {
 	}
 
 	jobID := uuid.New().String()[:8]
-
 	job := &JobStatus{
 		JobID:     jobID,
 		Running:   true,
 		Config:    config,
-		Results:   make([]WalletResult, 0),
+		Results:   make([]WalletResult, 0, config.MaxResults),
 		StartTime: time.Now(),
 	}
 
 	filename := fmt.Sprintf("csv-%s.csv", time.Now().Format("2006-01-02"))
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-	if err != nil {
+	if err := openCSV(job, filename); err != nil {
 		c.JSON(500, gin.H{"error": "Failed to create CSV file"})
 		return
-	}
-
-	job.CSVFile = file
-	job.CSVWriter = csv.NewWriter(file)
-
-	stat, _ := file.Stat()
-	if stat.Size() == 0 {
-		job.CSVWriter.Write([]string{"Address", "Private Key", "Matched Rule"})
-		job.CSVWriter.Flush()
 	}
 
 	jobsMu.Lock()
@@ -231,9 +242,11 @@ func handleStop(c *gin.Context) {
 	}
 
 	job.mu.Lock()
-	job.Running = false
-	if job.CancelFunc != nil {
-		job.CancelFunc()
+	if job.Running {
+		job.Running = false
+		if job.CancelFunc != nil {
+			job.CancelFunc()
+		}
 	}
 	job.mu.Unlock()
 
@@ -278,17 +291,17 @@ func handleDownload(c *gin.Context) {
 	}
 
 	job.mu.RLock()
-	results := job.Results
+	results := make([]WalletResult, len(job.Results))
+	copy(results, job.Results)
 	job.mu.RUnlock()
 
 	if format == "csv" {
 		c.Header("Content-Disposition", "attachment; filename=vanity_wallets.csv")
 		c.Header("Content-Type", "text/csv")
-
 		writer := csv.NewWriter(c.Writer)
-		writer.Write([]string{"Address", "Private Key", "Matched Rule"})
+		_ = writer.Write([]string{"Address", "Private Key", "Matched Rule"})
 		for _, r := range results {
-			writer.Write([]string{r.Address, r.PrivateKey, r.MatchedRule})
+			_ = writer.Write([]string{r.Address, r.PrivateKey, r.MatchedRule})
 		}
 		writer.Flush()
 	} else {
@@ -297,15 +310,20 @@ func handleDownload(c *gin.Context) {
 	}
 }
 
+// ------------------------------------------------------------------ //
+//  生成任务调度
+// ------------------------------------------------------------------ //
+
 func runGeneration(job *JobStatus) {
-	var wg sync.WaitGroup
-	resultChan := make(chan WalletResult, 100)
 	stopChan := make(chan struct{})
+	var stopOnce sync.Once
+	cancelFn := func() { stopOnce.Do(func() { close(stopChan) }) }
 
-	job.CancelFunc = func() {
-		close(stopChan)
-	}
+	job.mu.Lock()
+	job.CancelFunc = cancelFn
+	job.mu.Unlock()
 
+	// 性能统计 goroutine
 	go func() {
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
@@ -318,13 +336,12 @@ func runGeneration(job *JobStatus) {
 				return
 			case <-ticker.C:
 				now := time.Now()
-				current := atomic.LoadInt64(&job.Generated)
+				cur := atomic.LoadInt64(&job.Generated)
 				elapsed := now.Sub(lastTime).Seconds()
 				if elapsed > 0 {
-					perSec := int64(float64(current-lastCount) / elapsed)
-					atomic.StoreInt64(&job.PerSecond, perSec)
+					atomic.StoreInt64(&job.PerSecond, int64(float64(cur-lastCount)/elapsed))
 				}
-				lastCount = current
+				lastCount = cur
 				lastTime = now
 
 				if job.JobID == "auto" {
@@ -336,41 +353,42 @@ func runGeneration(job *JobStatus) {
 				}
 
 				if atomic.LoadInt64(&job.Found) >= int64(job.Config.MaxResults) {
-					job.mu.Lock()
-					job.Running = false
-					job.mu.Unlock()
-					close(stopChan)
+					cancelFn()
 					return
 				}
 			}
 		}
 	}()
 
-	go func() {
-		for result := range resultChan {
-			job.mu.Lock()
-			job.Results = append(job.Results, result)
-			if job.CSVWriter != nil {
-				job.CSVWriter.Write([]string{result.Address, result.PrivateKey, result.MatchedRule})
-				job.CSVWriter.Flush()
-			}
-			job.mu.Unlock()
-			atomic.AddInt64(&job.Found, 1)
+	// 结果收集 channel（带缓冲，减少 worker 阻塞）
+	resultChan := make(chan WalletResult, job.Config.Threads*8)
 
-			if atomic.LoadInt64(&job.Found) >= int64(job.Config.MaxResults) {
-				close(stopChan)
-				return
-			}
-		}
-	}()
-
+	var wg sync.WaitGroup
 	for i := 0; i < job.Config.Threads; i++ {
 		wg.Add(1)
 		go worker(job, resultChan, stopChan, &wg)
 	}
 
-	wg.Wait()
-	close(resultChan)
+	go func() {
+		wg.Wait()
+		close(resultChan)
+	}()
+
+	// 主 goroutine 串行消费结果
+	for result := range resultChan {
+		job.mu.Lock()
+		job.Results = append(job.Results, result)
+		if job.CSVWriter != nil {
+			_ = job.CSVWriter.Write([]string{result.Address, result.PrivateKey, result.MatchedRule})
+			job.CSVWriter.Flush()
+		}
+		job.mu.Unlock()
+
+		found := atomic.AddInt64(&job.Found, 1)
+		if found >= int64(job.Config.MaxResults) {
+			cancelFn()
+		}
+	}
 
 	job.mu.Lock()
 	job.Running = false
@@ -383,28 +401,47 @@ func runGeneration(job *JobStatus) {
 	job.mu.Unlock()
 }
 
+// ------------------------------------------------------------------ //
+//  Worker：批量生成，减少 channel/select 开销
+// ------------------------------------------------------------------ //
+
+const batchSize = 32
+
 func worker(job *JobStatus, resultChan chan<- WalletResult, stopChan <-chan struct{}, wg *sync.WaitGroup) {
 	defer wg.Done()
+	cfg := job.Config
 
 	for {
 		select {
 		case <-stopChan:
 			return
 		default:
-			if atomic.LoadInt64(&job.Found) >= int64(job.Config.MaxResults) {
-				return
-			}
+		}
 
-			wallet := generateWallet(job.Config.WalletType)
+		if atomic.LoadInt64(&job.Found) >= int64(cfg.MaxResults) {
+			return
+		}
+
+		for i := 0; i < batchSize; i++ {
+			wallet := generateWallet(cfg.WalletType)
 			atomic.AddInt64(&job.Generated, 1)
 
-			if checkMatch(wallet.Address, job.Config) {
-				wallet.MatchedRule = getMatchedRule(wallet.Address, job.Config)
-				resultChan <- wallet
+			matched, rule := checkMatchWithRule(wallet.Address, cfg)
+			if matched {
+				wallet.MatchedRule = rule
+				select {
+				case resultChan <- wallet:
+				case <-stopChan:
+					return
+				}
 			}
 		}
 	}
 }
+
+// ------------------------------------------------------------------ //
+//  钱包生成
+// ------------------------------------------------------------------ //
 
 func generateWallet(walletType string) WalletResult {
 	switch walletType {
@@ -424,7 +461,6 @@ func generateBTCWallet() WalletResult {
 	wif, _ := btcutil.NewWIF(privKey, &chaincfg.MainNetParams, true)
 	pubKey := privKey.PubKey()
 	address, _ := btcutil.NewAddressPubKey(pubKey.SerializeCompressed(), &chaincfg.MainNetParams)
-
 	return WalletResult{
 		Address:    address.EncodeAddress(),
 		PrivateKey: wif.String(),
@@ -435,7 +471,6 @@ func generateETHWallet() WalletResult {
 	privKey, _ := ecdsa.GenerateKey(crypto.S256(), rand.Reader)
 	privKeyBytes := crypto.FromECDSA(privKey)
 	address := crypto.PubkeyToAddress(privKey.PublicKey)
-
 	return WalletResult{
 		Address:    address.Hex(),
 		PrivateKey: hex.EncodeToString(privKeyBytes),
@@ -449,13 +484,11 @@ func generateTRONWallet() WalletResult {
 	pubKey := crypto.FromECDSAPub(&privKey.PublicKey)
 	hash := crypto.Keccak256(pubKey[1:])
 	addr := hash[12:]
-	addrWithPrefix := append([]byte{0x41}, addr...)
 
+	addrWithPrefix := append([]byte{0x41}, addr...)
 	h1 := sha256.Sum256(addrWithPrefix)
 	h2 := sha256.Sum256(h1[:])
-	checksum := h2[:4]
-
-	addrWithChecksum := append(addrWithPrefix, checksum...)
+	addrWithChecksum := append(addrWithPrefix, h2[:4]...)
 	address := base58.Encode(addrWithChecksum)
 
 	return WalletResult{
@@ -464,59 +497,68 @@ func generateTRONWallet() WalletResult {
 	}
 }
 
-func checkMatch(address string, config GenerateConfig) bool {
-	patterns := parsePatterns(config.Patterns)
+// ------------------------------------------------------------------ //
+//  核心匹配：一次扫描同时返回是否匹配和规则描述
+// ------------------------------------------------------------------ //
 
-	patternMatch := false
-	if len(patterns) > 0 {
-		patternMatch = checkPatternMatch(address, patterns, config)
+func checkMatchWithRule(address string, config GenerateConfig) (bool, string) {
+	rules := make([]string, 0, 4)
+
+	// 1. Pattern 匹配
+	for _, pattern := range parsePatterns(config.Patterns) {
+		if mt, ok := patternMatch(address, pattern, config); ok {
+			rules = append(rules, fmt.Sprintf("Pattern:%s(%s)", pattern, mt))
+		}
 	}
 
-	advancedMatch := checkAdvancedWithPosition(address, config)
+	// 2. Advanced 匹配（位置约束）
+	rules = append(rules, advancedMatch(address, config)...)
 
-	if len(patterns) > 0 {
-		return patternMatch || advancedMatch
+	if len(rules) == 0 {
+		return false, ""
 	}
-	return advancedMatch
+	return true, strings.Join(rules, ", ")
 }
 
-func checkPatternMatch(address string, patterns []string, config GenerateConfig) bool {
-	for _, pattern := range patterns {
-		checkAddr := address
-		checkPattern := pattern
+func patternMatch(address, pattern string, config GenerateConfig) (string, bool) {
+	checkAddr := address
+	checkPattern := pattern
+	if !config.Advanced.CaseSensitive {
+		checkAddr = strings.ToLower(checkAddr)
+		checkPattern = strings.ToLower(checkPattern)
+	}
 
-		if !config.Advanced.CaseSensitive {
-			checkAddr = strings.ToLower(checkAddr)
-			checkPattern = strings.ToLower(checkPattern)
+	strippedAddr := stripChainPrefix(checkAddr, config.WalletType)
+
+	switch config.MatchType {
+	case "Prefix":
+		if strings.HasPrefix(strippedAddr, checkPattern) {
+			return "Prefix", true
 		}
-
-		testAddr := checkAddr
-		if config.WalletType == "TRON" && config.MatchType == "Prefix" && len(testAddr) > 0 {
-			testAddr = testAddr[1:]
+	case "Suffix":
+		if strings.HasSuffix(checkAddr, checkPattern) {
+			return "Suffix", true
 		}
-
-		switch config.MatchType {
-		case "Prefix":
-			if strings.HasPrefix(testAddr, checkPattern) {
-				return true
-			}
-		case "Suffix":
-			if strings.HasSuffix(checkAddr, checkPattern) {
-				return true
-			}
-		case "Contains":
-			if strings.Contains(checkAddr, checkPattern) {
-				return true
-			}
+	case "Contains":
+		if strings.Contains(checkAddr, checkPattern) {
+			return "Contains", true
 		}
 	}
-	return false
+	return "", false
 }
 
-func checkAdvancedWithPosition(address string, config GenerateConfig) bool {
+// ------------------------------------------------------------------ //
+//  Advanced 规则
+//
+//  Prefix  → 去掉链前缀后从第 0 位起 4 字符
+//  Suffix  → 末尾 4 字符
+//  Contains→ 任意位置（兼容旧逻辑）
+// ------------------------------------------------------------------ //
+
+func advancedMatch(address string, config GenerateConfig) []string {
 	adv := config.Advanced
 	if !adv.SameDigits && !adv.SequentialDigits && !adv.SameLetters && !adv.SequentialLetters {
-		return false
+		return nil
 	}
 
 	checkAddr := address
@@ -526,181 +568,126 @@ func checkAdvancedWithPosition(address string, config GenerateConfig) bool {
 
 	switch config.MatchType {
 	case "Prefix":
-		return checkAdvancedAtPrefix(checkAddr, adv, config.WalletType)
+		stripped := stripChainPrefix(checkAddr, config.WalletType)
+		if len(stripped) < 4 {
+			return nil
+		}
+		return applyAdvancedRules(stripped[:4], adv)
 	case "Suffix":
-		return checkAdvancedAtSuffix(checkAddr, adv)
+		if len(checkAddr) < 4 {
+			return nil
+		}
+		return applyAdvancedRules(checkAddr[len(checkAddr)-4:], adv)
 	case "Contains":
-		return checkAdvanced(address, config)
+		return advancedContainsRules(checkAddr, adv)
 	}
-
-	return false
+	return nil
 }
 
-func checkAdvancedAtPrefix(address string, adv AdvancedOptions, walletType string) bool {
-	start := 0
-	if walletType == "TRON" && len(address) > 0 {
-		start = 1
-	}
-
-	if len(address) < start+4 {
-		return false
-	}
-
-	checkStr := address[start : start+4]
-
-	if adv.SameDigits && isSameDigits(checkStr) {
-		return true
-	}
-	if adv.SequentialDigits && isSequentialDigits(checkStr) {
-		return true
-	}
-	if adv.SameLetters && isSameLetters(checkStr) {
-		return true
-	}
-	if adv.SequentialLetters && isSequentialLetters(checkStr) {
-		return true
-	}
-
-	return false
-}
-
-func checkAdvancedAtSuffix(address string, adv AdvancedOptions) bool {
-	if len(address) < 4 {
-		return false
-	}
-
-	checkStr := address[len(address)-4:]
-
-	if adv.SameDigits && isSameDigits(checkStr) {
-		return true
-	}
-	if adv.SequentialDigits && isSequentialDigits(checkStr) {
-		return true
-	}
-	if adv.SameLetters && isSameLetters(checkStr) {
-		return true
-	}
-	if adv.SequentialLetters && isSequentialLetters(checkStr) {
-		return true
-	}
-
-	return false
-}
-
-func isSameDigits(s string) bool {
+func applyAdvancedRules(s string, adv AdvancedOptions) []string {
 	if len(s) < 4 {
-		return false
+		return nil
 	}
-	first := s[0]
-	if first < '0' || first > '9' {
-		return false
+	var rules []string
+	if adv.SameDigits && isSameDigits(s) {
+		rules = append(rules, "SameDigits(4)")
 	}
-	for i := 1; i < 4; i++ {
-		if s[i] != first {
-			return false
+	if adv.SequentialDigits && isSequentialDigits(s) {
+		rules = append(rules, "SeqDigits(4)")
+	}
+	if adv.SameLetters && isSameLetters(s) {
+		rules = append(rules, "SameLetters(4)")
+	}
+	if adv.SequentialLetters && isSequentialLetters(s) {
+		rules = append(rules, "SeqLetters(4)")
+	}
+	return rules
+}
+
+func advancedContainsRules(address string, adv AdvancedOptions) []string {
+	var rules []string
+	if adv.SameDigits && hasSameDigits(address) {
+		rules = append(rules, "SameDigits(4+)")
+	}
+	if adv.SequentialDigits && hasSequentialDigits(address) {
+		rules = append(rules, "SeqDigits(4+)")
+	}
+	if adv.SameLetters && hasSameLetters(address) {
+		rules = append(rules, "SameLetters(4+)")
+	}
+	if adv.SequentialLetters && hasSequentialLetters(address) {
+		rules = append(rules, "SeqLetters(4+)")
+	}
+	return rules
+}
+
+// ------------------------------------------------------------------ //
+//  链前缀剥离
+// ------------------------------------------------------------------ //
+
+func stripChainPrefix(address, walletType string) string {
+	switch walletType {
+	case "TRON":
+		if len(address) > 0 && (address[0] == 'T' || address[0] == 't') {
+			return address[1:]
+		}
+	case "ETH":
+		if strings.HasPrefix(address, "0x") || strings.HasPrefix(address, "0X") {
+			return address[2:]
+		}
+	case "BTC":
+		if len(address) > 0 && (address[0] == '1' || address[0] == '3') {
+			return address[1:]
 		}
 	}
-	return true
+	return address
+}
+
+// ------------------------------------------------------------------ //
+//  基础断言（固定 4 字符窗口）
+// ------------------------------------------------------------------ //
+
+func isSameDigits(s string) bool {
+	c := s[0]
+	return c >= '0' && c <= '9' && s[1] == c && s[2] == c && s[3] == c
 }
 
 func isSequentialDigits(s string) bool {
-	if len(s) < 4 {
-		return false
-	}
 	for i := 0; i < 4; i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
 	}
-	for i := 0; i < 3; i++ {
-		if s[i+1] != s[i]+1 {
-			return false
-		}
-	}
-	return true
+	return s[1] == s[0]+1 && s[2] == s[0]+2 && s[3] == s[0]+3
 }
 
 func isSameLetters(s string) bool {
-	if len(s) < 4 {
-		return false
-	}
-	first := s[0]
-	if !((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')) {
-		return false
-	}
-	for i := 1; i < 4; i++ {
-		if s[i] != first {
-			return false
-		}
-	}
-	return true
+	c := s[0]
+	return isLetter(c) && s[1] == c && s[2] == c && s[3] == c
 }
 
 func isSequentialLetters(s string) bool {
-	if len(s) < 4 {
-		return false
-	}
 	for i := 0; i < 4; i++ {
-		if !((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z')) {
+		if !isLetter(s[i]) {
 			return false
 		}
 	}
-	for i := 0; i < 3; i++ {
-		if s[i+1] != s[i]+1 {
-			return false
-		}
-	}
-	return true
+	return s[1] == s[0]+1 && s[2] == s[0]+2 && s[3] == s[0]+3
 }
 
-func checkAdvanced(address string, config GenerateConfig) bool {
-	adv := config.Advanced
-	if !adv.SameDigits && !adv.SequentialDigits && !adv.SameLetters && !adv.SequentialLetters {
-		return false
-	}
-
-	checkAddr := address
-	if !adv.CaseSensitive {
-		checkAddr = strings.ToLower(checkAddr)
-	}
-
-	if adv.SameDigits && hasSameDigits(checkAddr) {
-		return true
-	}
-	if adv.SequentialDigits && hasSequentialDigits(checkAddr) {
-		return true
-	}
-	if adv.SameLetters && hasSameLetters(checkAddr) {
-		return true
-	}
-	if adv.SequentialLetters && hasSequentialLetters(checkAddr) {
-		return true
-	}
-
-	return false
+func isLetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
-func parsePatterns(patterns string) []string {
-	if patterns == "" {
-		return []string{}
-	}
-	parts := strings.Split(patterns, ",")
-	result := make([]string, 0)
-	for _, p := range parts {
-		trimmed := strings.TrimSpace(p)
-		if trimmed != "" {
-			result = append(result, trimmed)
-		}
-	}
-	return result
-}
+// ------------------------------------------------------------------ //
+//  Contains 模式：扫描整串
+// ------------------------------------------------------------------ //
 
 func hasSameDigits(str string) bool {
 	for i := 0; i <= len(str)-4; i++ {
-		if str[i] >= '0' && str[i] <= '9' {
-			if str[i] == str[i+1] && str[i] == str[i+2] && str[i] == str[i+3] {
-				return true
-			}
+		c := str[i]
+		if c >= '0' && c <= '9' && str[i+1] == c && str[i+2] == c && str[i+3] == c {
+			return true
 		}
 	}
 	return false
@@ -708,10 +695,9 @@ func hasSameDigits(str string) bool {
 
 func hasSequentialDigits(str string) bool {
 	for i := 0; i <= len(str)-4; i++ {
-		if str[i] >= '0' && str[i] <= '9' {
-			if str[i+1] == str[i]+1 && str[i+2] == str[i]+2 && str[i+3] == str[i]+3 {
-				return true
-			}
+		c := str[i]
+		if c >= '0' && c <= '9' && str[i+1] == c+1 && str[i+2] == c+2 && str[i+3] == c+3 {
+			return true
 		}
 	}
 	return false
@@ -719,10 +705,9 @@ func hasSequentialDigits(str string) bool {
 
 func hasSameLetters(str string) bool {
 	for i := 0; i <= len(str)-4; i++ {
-		if (str[i] >= 'a' && str[i] <= 'z') || (str[i] >= 'A' && str[i] <= 'Z') {
-			if str[i] == str[i+1] && str[i] == str[i+2] && str[i] == str[i+3] {
-				return true
-			}
+		c := str[i]
+		if isLetter(c) && str[i+1] == c && str[i+2] == c && str[i+3] == c {
+			return true
 		}
 	}
 	return false
@@ -731,69 +716,27 @@ func hasSameLetters(str string) bool {
 func hasSequentialLetters(str string) bool {
 	for i := 0; i <= len(str)-4; i++ {
 		c := str[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-			if str[i+1] == c+1 && str[i+2] == c+2 && str[i+3] == c+3 {
-				return true
-			}
+		if isLetter(c) && str[i+1] == c+1 && str[i+2] == c+2 && str[i+3] == c+3 {
+			return true
 		}
 	}
 	return false
 }
 
-func getMatchedRule(address string, config GenerateConfig) string {
-	rules := make([]string, 0)
-	patterns := parsePatterns(config.Patterns)
+// ------------------------------------------------------------------ //
+//  工具
+// ------------------------------------------------------------------ //
 
-	for _, pattern := range patterns {
-		checkAddr := address
-		checkPattern := pattern
-		if !config.Advanced.CaseSensitive {
-			checkAddr = strings.ToLower(checkAddr)
-			checkPattern = strings.ToLower(checkPattern)
-		}
-
-		testAddr := checkAddr
-		if config.WalletType == "TRON" && config.MatchType == "Prefix" && len(testAddr) > 0 {
-			testAddr = testAddr[1:]
-		}
-
-		matched := false
-		matchType := ""
-		switch config.MatchType {
-		case "Prefix":
-			if strings.HasPrefix(testAddr, checkPattern) {
-				matched = true
-				matchType = "Prefix"
-			}
-		case "Suffix":
-			if strings.HasSuffix(checkAddr, checkPattern) {
-				matched = true
-				matchType = "Suffix"
-			}
-		case "Contains":
-			if strings.Contains(checkAddr, checkPattern) {
-				matched = true
-				matchType = "Contains"
-			}
-		}
-
-		if matched {
-			rules = append(rules, fmt.Sprintf("Pattern: %s (%s)", pattern, matchType))
+func parsePatterns(patterns string) []string {
+	if patterns == "" {
+		return nil
+	}
+	parts := strings.Split(patterns, ",")
+	result := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			result = append(result, t)
 		}
 	}
-
-	if config.Advanced.SameDigits && hasSameDigits(address) {
-		rules = append(rules, "Same Digits (4+)")
-	}
-	if config.Advanced.SequentialDigits && hasSequentialDigits(address) {
-		rules = append(rules, "Sequential Digits (4+)")
-	}
-	if config.Advanced.SameLetters && hasSameLetters(address) {
-		rules = append(rules, "Same Letters (4+)")
-	}
-	if config.Advanced.SequentialLetters && hasSequentialLetters(address) {
-		rules = append(rules, "Sequential Letters (4+)")
-	}
-
-	return strings.Join(rules, ", ")
+	return result
 }
